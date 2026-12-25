@@ -1,0 +1,13 @@
+<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Owner · FlickChat</title><body style="font:16px system-ui;max-width:640px;margin:20px auto;padding:0 16px;background:#0B0A10;color:#EDEBF5">
+<h1>Owner dashboard</h1>
+<p><b>{{ online }}</b> online · {{ guests }} guests · {{ registered }} registered · {{ vip }} VIP<br>{{ rooms }} active 1-on-1 rooms · {{ queue }} in queue</p>
+{% if msg %}<p style="color:#10B981">{{ msg }}</p>{% endif %}
+<form method="post" style="display:flex;gap:8px;flex-wrap:wrap">{% csrf_token %}
+<input name="username" placeholder="Username" required><input name="days" type="number" value="30" min="1" style="width:80px">
+<button name="act" value="on">Activate VIP (days)</button><button name="act" value="off">Deactivate</button></form>
+<h2>Reports</h2>{% for r in reports %}<p>{{ r.name }} · {{ r.ip }} · {{ r.at|date:"Y-m-d H:i" }}
+<form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="ip" value="{{ r.ip }}"><button name="act" value="ban">Ban IP</button></form></p>{% empty %}<p>No reports.</p>{% endfor %}
+<h2>Bans</h2>{% for b in bans %}<p>{{ b.ip }} · {{ b.reason }} · {% if b.until %}until {{ b.until|date:"Y-m-d H:i" }}{% else %}permanent{% endif %}
+<form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="ip" value="{{ b.ip }}"><button name="act" value="unban">Unban</button></form></p>{% empty %}<p>None.</p>{% endfor %}
+<h2>Active VIPs</h2>{% for p in vips %}<p>{{ p.user.username }} · until {{ p.vip_expires_at|date:"Y-m-d" }}</p>{% empty %}<p>None yet.</p>{% endfor %}

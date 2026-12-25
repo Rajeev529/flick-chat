@@ -1,0 +1,4 @@
+{% load static %}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<script>document.documentElement.dataset.theme=localStorage.fc_theme||"night"</script><title>{{ title }} – FlickChat</title><meta name="description" content="{{ desc }}"><link rel="canonical" href="{{ request.build_absolute_uri }}">
+<link rel="stylesheet" href="{% static 'app.css' %}?v={{ v }}"></head><body><header class="app"><div class="wrap"><a class="logo" href="/"><span class="lg"><svg class="i" viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-12.5 7.5L3 21l2-5.5A8.5 8.5 0 1 1 21 11.5z"/></svg></span><span>Flick<b>Chat</b></span></a></div></header>
+<main class="wrap page"><h1>{{ title }}</h1>{% for p in ps %}<p>{{ p }}</p>{% endfor %}<p><a class="btn ghost" href="/"><svg class="i" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>Back to chat</a></p></main></body></html>
