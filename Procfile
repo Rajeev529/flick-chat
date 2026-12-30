@@ -1,1 +1,1 @@
-web: python manage.py migrate && daphne -b 0.0.0.0 -p $PORT flickchat.asgi:application
+web: python manage.py migrate --noinput && daphne -b 0.0.0.0 -p $PORT --proxy-headers flickchat.asgi:application

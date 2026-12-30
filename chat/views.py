@@ -69,7 +69,10 @@ def api_me(r):
 def api_signup(r):
     d = _body(r); n = str(d.get("username", "")).strip()[:24]; pw = str(d.get("password", ""))
     if len(n) < 3 or len(pw) < 6: return JsonResponse({"error": "Username 3+ chars, password 6+ chars"}, status=400)
-    if User.objects.filter(username__iexact=n).exclude(pk=r.user.pk if r.user.is_authenticated else 0).exists(): return JsonResponse({"error": "Username taken"}, status=400)
+    clash = User.objects.filter(username__iexact=n).exclude(pk=r.user.pk if r.user.is_authenticated else 0).first()
+    if clash:
+        if not Profile.objects.filter(user=clash, guest_until__isnull=False).exists(): return JsonResponse({"error": "Username taken"}, status=400)
+        clash.username = _free_username(clash.username); clash.save(update_fields=["username"])   # a real signup wins over a temporary guest's display name
     if r.user.is_authenticated and Profile.objects.filter(user=r.user, guest_until__isnull=False).exists():   # guest -> member, friends and messages are kept
         u = r.user; u.username = n; u.set_password(pw); u.save(); Profile.objects.filter(user=u).update(guest_until=None); login(r, u)
         return JsonResponse(_me(u))
@@ -299,10 +302,15 @@ def api_guest(r):  # creates a guest account on onboarding so guests can add fri
     if r.user.is_authenticated:
         Profile.objects.filter(user=r.user).update(**fields)
         return JsonResponse(_me(r.user))
-    uname = name
-    for _ in range(20):
-        if not User.objects.filter(username__iexact=uname).exists(): break
-        uname = f"{name[:19]}-{random.randint(100, 999)}"
-    u = User.objects.create_user(uname)   # no password: guests can't log in again, they can only upgrade by signing up
+    u = User.objects.create_user(_free_username(name))   # no password: guests can't log in again, they can only upgrade by signing up
     Profile.objects.create(user=u, guest_until=timezone.now() + timedelta(days=3), **fields); login(r, u)
     return JsonResponse(_me(u))
+
+def healthz(request): return HttpResponse("ok", content_type="text/plain")   # Render health check (no database call)
+
+def _free_username(name):
+    uname = name
+    for _ in range(20):
+        if not User.objects.filter(username__iexact=uname).exists(): return uname
+        uname = f"{name[:19]}-{random.randint(100, 999)}"
+    return f"{name[:14]}-{random.randint(10000, 99999)}"

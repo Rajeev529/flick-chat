@@ -6,7 +6,7 @@ from asgiref.sync import sync_to_async
 from channels.routing import URLRouter
 from channels.testing import WebsocketCommunicator
 from django.contrib.auth.models import User
-from django.test import Client, TransactionTestCase, override_settings
+from django.test import Client, SimpleTestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 from . import avatars, consumers
 from .models import Ban, Friend, Message, Payment, Profile, Report
@@ -140,6 +140,14 @@ class HttpTests(Imgs, TransactionTestCase):
         self.assertEqual(post(b, "/api/dm/react/", {"username": "ann", "id": first, "k": "heart"}).json()["rx"], {})    # same key again removes it
         self.assertEqual(post(b, "/api/dm/react/", {"username": "ann", "id": first, "k": "poop"}).status_code, 400)
         self.assertIn("avatar", a.get("/api/dm/?u=bob").json()["peer"])
+
+    def test_real_signup_wins_over_a_temporary_guest_name(self):
+        g = Client(); post(g, "/api/guest/", {"name": "Bob", "gender": "Male"})
+        self.assertEqual(User.objects.filter(username="Bob").count(), 1)
+        r = post(Client(), "/api/signup/", {"username": "bob", "password": "secret1"})              # a real person wants "bob"
+        self.assertEqual(r.status_code, 200); self.assertEqual(r.json()["name"], "bob")
+        guest = User.objects.get(profile__guest_until__isnull=False); self.assertTrue(guest.username.startswith("Bob-"))   # guest renamed, account kept
+        self.assertEqual(post(Client(), "/api/signup/", {"username": "BOB", "password": "secret1"}).status_code, 400)       # but a real member's name is protected
 
     def test_turnstile_noop_without_secret(self):
         self.assertTrue(post(Client(), "/api/human/", {"token": "x"}).json()["ok"])
@@ -330,3 +338,65 @@ class SocketTests(Imgs, TransactionTestCase):
         self.assertNotIn(L, [c for c in consumers.ONLINE])
         from .views import _push; await sync_to_async(_push)(u.id, {"t": "dm", "from": "ann"})
         self.assertEqual((await L.receive_json_from())["from"], "ann")
+
+
+class DbConfTests(SimpleTestCase):
+    """Local machine -> SQLite. Production (Render) -> Supabase Postgres."""
+    URL = "postgresql://postgres.abcd:p%40ss%3Aw%2Frd@aws-0-ap-south-1.pooler.supabase.com:6543/postgres?pgbouncer=true"
+
+    def build(self, env): from flickchat.dbconf import build_database; return build_database(env, "/tmp/proj")
+
+    def test_local_always_uses_sqlite_even_if_database_url_is_set(self):
+        cfg, label = self.build({"DATABASE_URL": self.URL})
+        self.assertEqual(cfg["ENGINE"], "django.db.backends.sqlite3"); self.assertEqual(str(cfg["NAME"]), "/tmp/proj/db.sqlite3"); self.assertIn("SQLite (local)", label)
+        self.assertEqual(str(self.build({"DB_PATH": "/tmp/t.sqlite3"})[0]["NAME"]), "/tmp/t.sqlite3")
+
+    def test_production_without_database_url_refuses_to_start(self):
+        from django.core.exceptions import ImproperlyConfigured
+        for env in ({"RENDER": "true"}, {"DEBUG": "0"}, {"ENVIRONMENT": "production"}, {"RENDER": "true", "DATABASE_URL": "  "}):
+            with self.assertRaises(ImproperlyConfigured): self.build(env)
+        with self.assertRaises(ImproperlyConfigured): self.build({"RENDER": "true", "DATABASE_URL": "mysql://u:p@h/db"})
+
+    def test_supabase_pooler_url_is_parsed_for_production(self):
+        cfg, label = self.build({"RENDER": "true", "DATABASE_URL": self.URL})
+        self.assertEqual((cfg["ENGINE"], cfg["HOST"], cfg["PORT"], cfg["NAME"]), ("django.db.backends.postgresql", "aws-0-ap-south-1.pooler.supabase.com", "6543", "postgres"))
+        self.assertEqual((cfg["USER"], cfg["PASSWORD"]), ("postgres.abcd", "p@ss:w/rd"))             # dotted pooler user + URL-encoded password
+        self.assertEqual(cfg["OPTIONS"], {"sslmode": "require", "prepare_threshold": None, "pool": {"min_size": 1, "max_size": 10, "timeout": 15}})   # SSL on, pgbouncer flag dropped, pooler-safe, bounded pool
+        self.assertTrue(cfg["DISABLE_SERVER_SIDE_CURSORS"]); self.assertEqual(cfg["CONN_MAX_AGE"], 0)
+        self.assertIn("production", label); self.assertNotIn("p@ss", label); self.assertNotIn("p%40ss", label)   # label never leaks the password
+
+    def test_port_default_sslmode_override_and_conn_age(self):
+        cfg, _ = self.build({"DEBUG": "0", "DATABASE_URL": "postgres://u:p@db.example.com/mydb?sslmode=disable", "DB_CONN_MAX_AGE": "30", "DB_POOL_MAX": "0"})
+        self.assertEqual((cfg["PORT"], cfg["NAME"], cfg["OPTIONS"]["sslmode"], cfg["CONN_MAX_AGE"]), ("5432", "mydb", "disable", 30)); self.assertNotIn("pool", cfg["OPTIONS"])   # pool off -> persistent connections allowed
+
+    def test_force_flag_lets_a_laptop_use_supabase_on_purpose(self):
+        cfg, label = self.build({"FORCE_DATABASE_URL": "1", "DATABASE_URL": self.URL})
+        self.assertEqual(cfg["ENGINE"], "django.db.backends.postgresql"); self.assertIn("forced locally", label)
+
+    def _settings(self, env):  # import the real settings module in a clean process
+        import os, subprocess, sys
+        base = {k: v for k, v in os.environ.items() if k not in ("DATABASE_URL", "FORCE_DATABASE_URL", "DEBUG", "RENDER", "SECRET_KEY", "ENVIRONMENT", "DB_PATH", "ALLOWED_HOSTS", "RENDER_EXTERNAL_HOSTNAME")}
+        code = ("import os,json;os.environ['DJANGO_SETTINGS_MODULE']='flickchat.settings';from django.conf import settings as s;"
+                "print(json.dumps({'debug':s.DEBUG,'hosts':s.ALLOWED_HOSTS,'csrf':s.CSRF_TRUSTED_ORIGINS,'wn':any('whitenoise' in m for m in s.MIDDLEWARE),'engine':s.DATABASES['default']['ENGINE'],"
+                "'proxy':s.SECURE_PROXY_SSL_HEADER if hasattr(s,'SECURE_PROXY_SSL_HEADER') else None,'cookie':s.SESSION_COOKIE_SECURE,'static':s.STORAGES['staticfiles']['BACKEND']}))")
+        r = subprocess.run([sys.executable, "-c", code], env={**base, **env}, capture_output=True, text=True, cwd=str(Path(__file__).resolve().parent.parent))
+        return r
+
+    def test_render_production_settings(self):
+        r = self._settings({"RENDER": "true", "SECRET_KEY": "x" * 60, "DATABASE_URL": self.URL, "RENDER_EXTERNAL_HOSTNAME": "flickchat.onrender.com"}); self.assertEqual(r.returncode, 0, r.stderr)
+        d = json.loads(r.stdout.strip().splitlines()[-1])
+        self.assertFalse(d["debug"]); self.assertEqual(d["hosts"], ["flickchat.onrender.com"]); self.assertEqual(d["csrf"], ["https://flickchat.onrender.com"])
+        self.assertTrue(d["wn"] and d["cookie"]); self.assertEqual(d["proxy"], ["HTTP_X_FORWARDED_PROTO", "https"]); self.assertEqual(d["engine"], "django.db.backends.postgresql")
+        self.assertIn("CompressedStaticFilesStorage", d["static"])
+
+    def test_production_refuses_missing_secret_key_or_database(self):
+        self.assertNotEqual(self._settings({"RENDER": "true", "DATABASE_URL": self.URL, "RENDER_EXTERNAL_HOSTNAME": "a.onrender.com"}).returncode, 0)            # no SECRET_KEY
+        self.assertNotEqual(self._settings({"RENDER": "true", "SECRET_KEY": "x" * 60, "RENDER_EXTERNAL_HOSTNAME": "a.onrender.com"}).returncode, 0)             # no DATABASE_URL
+
+    def test_plain_local_run_is_debug_sqlite(self):
+        r = self._settings({}); self.assertEqual(r.returncode, 0, r.stderr); d = json.loads(r.stdout.strip().splitlines()[-1])
+        self.assertTrue(d["debug"]); self.assertEqual(d["engine"], "django.db.backends.sqlite3"); self.assertFalse(d["wn"])
+
+class HealthTests(SimpleTestCase):
+    def test_healthz_needs_no_database(self):
+        r = Client().get("/healthz"); self.assertEqual((r.status_code, r.content), (200, b"ok"))

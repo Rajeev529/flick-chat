@@ -1,6 +1,7 @@
 import json, base64, time, sys
 from playwright.sync_api import sync_playwright
-B = "http://127.0.0.1:8765"; R = []; errs = []
+import os
+B = os.environ.get("E2E_BASE", "http://127.0.0.1:8765"); R = []; errs = []
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
 def ck(n, c, x=""): R.append((n, bool(c))); print(("PASS " if c else "FAIL ") + n + (f"  [{x}]" if not c and x else ""))
 def mk(ctx, label):
@@ -11,6 +12,9 @@ def toast(p, s, t=4000):
     try: p.wait_for_function("([s])=>{const t=document.querySelector('#toast');return t.style.display=='block'&&t.textContent.includes(s)}", arg=[s], timeout=t); return True
     except Exception: return False
 def log(p): return p.inner_text("#log")
+def has_panel(p, s):
+    try: p.wait_for_function("([s])=>document.querySelector('#panel').innerText.includes(s)", arg=[s], timeout=5000); return True
+    except Exception: return False
 def has_typing(p, s):
     try: p.wait_for_function("([s])=>document.querySelector('#typing').innerText.includes(s)", arg=[s], timeout=4000); return True
     except Exception: return False
@@ -134,7 +138,7 @@ with sync_playwright() as pw:
         a.click("#dtheme"); ck("drawer theme toggle", a.evaluate("document.documentElement.dataset.theme") == "day"); a.screenshot(path="/home/claude/shots/chat_day.png"); a.click("#dtheme")
         a.click("[data-p=set]"); a.fill("#sN", "Alicia"); a.select_option("#sI", "Lesbian"); a.click("#sS"); ck("Settings save", toast(a, "Saved") and a.evaluate("JSON.parse(localStorage.fc_guest_session).name")=="Alicia" and a.evaluate("JSON.parse(localStorage.fc_guest_session).identity")=="Lesbian")
         for k, x in (("vip", "VIP perks"), ("fr", "Friends"), ("msg", "Messages"), ("acct", "Guest account")):
-            a.click(f"[data-p={k}]"); ck(f"panel {k} renders", x in a.inner_text("#panel"))
+            a.click(f"[data-p={k}]"); ck(f"panel {k} renders", has_panel(a, x))
         a.click("#dclose"); a.wait_for_selector("#drawer", state="hidden"); ck("drawer slides closed", not a.is_visible("#drawer"))
         b.click("#skip"); ck("skip: 1st click only arms it (no skip yet)", "Tap again" in b.inner_text("#skip") and b.is_visible("#msg") and not b.is_visible("#radar"))
         time.sleep(2.8); ck("skip: arm times out and resets", "New Stranger" in b.inner_text("#skip"))
@@ -264,6 +268,10 @@ with sync_playwright() as pw:
         ck("inbox FULL SCREEN covers the whole viewport", b.evaluate("(()=>{const r=document.querySelector('#dmfs').getBoundingClientRect();return r.width>=innerWidth-2&&r.height>=innerHeight-2})()"))
         ck("full screen header: friend avatar image + name + Friends badge", b.is_visible("#dpav") and "/img/" in b.get_attribute("#dpav", "src") and b.inner_text("#dpn") == "ann" and "Friends" in b.inner_text("#dpb"))
         ck("full screen messages show avatars (like random chat)", b.locator("#dmfs .r img.av3").count() >= 1)
+        b.set_viewport_size({"width": 390, "height": 470}); time.sleep(.7)
+        q = b.evaluate("(()=>{const r=s=>document.querySelector(s).getBoundingClientRect();return {top:r('#dmfs').top,h:r('#dmfs').height,vh:innerHeight,cb:r('#dmfs .composer').bottom,log:r('#dml').height}})()")
+        ck("inbox full screen + keyboard: fills the visible area, composer glued to the bottom", abs(q["top"]) <= 1 and abs(q["h"] - q["vh"]) <= 1 and q["vh"] - 14 <= q["cb"] <= q["vh"] + 1 and q["log"] >= 100, q)
+        b.set_viewport_size({"width": 1280, "height": 720}); time.sleep(.5)
         ck("only one thread exists in the page (no duplicate ids)", b.evaluate("['#dml','#dmi','#dpn'].every(q=>document.querySelectorAll(q).length===1)"))
         ck("full screen has no 'open full screen' button, has back", not b.is_visible("#dmfull") and b.is_visible("#dmb"))
         b.click("#dmi"); b.keyboard.type("fullscreen hello"); ck("friend sees 'bob is typing' live in inbox", a.wait_for_function("(()=>{const t=document.querySelector('#dmt');return t&&!t.hidden&&t.innerText.includes('bob is typing')})()", timeout=5000) is not None)
@@ -299,6 +307,18 @@ with sync_playwright() as pw:
         ck("input text is 16px (no iOS zoom) and bubbles 14-16px", m["inputFont"] >= 16 and 14 <= m["bubble"] <= 16, m)
         ck("message area gets >= 60% of the screen height", m["log"] >= 0.6 * m["vh"], m)
         ck("no horizontal overflow in chat", a.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+        ck("composer is a <textarea> with autofill-bar killers (no key/card/location bar)", a.evaluate("(()=>{const e=document.querySelector('#msg');return e.tagName=='TEXTAREA'&&e.autocomplete=='off'&&e.getAttribute('enterkeyhint')=='send'&&e.name=='chat-message'})()"))
+        ck("viewport meta asks the browser to resize the page for the keyboard", a.evaluate("document.querySelector('meta[name=viewport]').content.includes('interactive-widget=resizes-content')"))
+        a.click("#msg"); a.keyboard.type("line one"); a.keyboard.press("Shift+Enter"); a.keyboard.type("line two")
+        ck("Shift+Enter makes a new line and the box grows", "\n" in a.input_value("#msg") and a.evaluate("document.querySelector('#msg').getBoundingClientRect().height")>38)
+        a.keyboard.press("Enter"); time.sleep(.5); ck("Enter sends it as a 2-line bubble", a.evaluate("document.querySelector('#log .r.me:last-child .m').getBoundingClientRect().height")>45 and a.input_value("#msg")=="" and a.evaluate("document.querySelector('#msg').getBoundingClientRect().height")<=40)
+        a.set_viewport_size({"width":390,"height":470}); time.sleep(.7)   # phone keyboard opened: visible area shrinks
+        r = a.evaluate("""(()=>{const q=s=>document.querySelector(s).getBoundingClientRect(),l=q('#log'),rs=[...document.querySelectorAll('#log .r')],x=rs[rs.length-1].getBoundingClientRect();
+          return {actionsBottom:q('.actions').bottom,composerBottom:q('.composer').bottom,vh:innerHeight,log:l.height,appTop:q('.app').top,lastVisible:x.bottom<=l.bottom+1&&x.top>=l.top-1,scroll:document.scrollingElement.scrollTop}})()""")
+        ck("keyboard open: composer + buttons sit at the bottom of the visible area, NO gap", r["actionsBottom"] <= r["vh"] + 1 and r["actionsBottom"] >= r["vh"] - 14, r)
+        ck("keyboard open: header stays on top and the page itself never scrolls away", abs(r["appTop"]) <= 1 and r["scroll"] == 0, r)
+        ck("keyboard open: latest message still visible with room to read (>=110px)", r["lastVisible"] and r["log"] >= 110, r)
+        a.screenshot(path="/home/claude/shots/keyboard.png"); a.set_viewport_size(VP); time.sleep(.5)
         a.screenshot(path="/home/claude/shots/density.png")
         for c in (c1, c2): c.close()
     # ---------- MOBILE ----------

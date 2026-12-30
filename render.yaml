@@ -1,0 +1,29 @@
+# Render Blueprint: New > Blueprint > pick this repo. Add DATABASE_URL (Supabase) when asked.
+services:
+  - type: web
+    name: flickchat
+    runtime: python
+    plan: free
+    region: singapore            # pick the Supabase region closest to this one (Singapore / Mumbai for India)
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
+    startCommand: python manage.py migrate --noinput && daphne -b 0.0.0.0 -p $PORT --proxy-headers flickchat.asgi:application
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: DEBUG
+        value: "0"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL        # Supabase > Connect > Session pooler (URL-encode special characters in the password)
+        sync: false
+      - key: GSC_VERIFICATION    # optional extras below
+        sync: false
+      - key: TURNSTILE_SITE
+        sync: false
+      - key: TURNSTILE_SECRET
+        sync: false
+      - key: RAZORPAY_KEY
+        sync: false
+      - key: RAZORPAY_SECRET
+        sync: false

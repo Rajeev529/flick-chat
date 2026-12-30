@@ -46,7 +46,7 @@ html{scroll-behavior:smooth}
 .hero{padding:34px 0 0;text-align:center}.hero>*{animation:rise .6s ease both}
 h1{font-size:clamp(2.4rem,6.6vw,4.2rem);line-height:1.06;font-weight:800;letter-spacing:-.03em}.grad{background:linear-gradient(90deg,var(--pri2),var(--acc));-webkit-background-clip:text;background-clip:text;color:transparent}
 .lead{margin:16px auto 0;color:var(--mut)}
-.modes{display:grid;grid-template-columns:1fr 1fr;gap:16px;max-width:760px;margin:30px auto 18px}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:16px;max-width:100%;margin:30px auto 18px}
 .mode{display:grid;gap:14px;padding:14px;border-radius:18px;text-align:left;cursor:pointer;border:1px solid color-mix(in srgb,var(--pri) 55%,transparent);background:linear-gradient(160deg,color-mix(in srgb,var(--pri) 24%,var(--s1)),var(--s1));box-shadow:0 0 40px #7c3aed22;transition:transform .2s,box-shadow .2s,border-color .2s}
 .mode.m2{border-color:color-mix(in srgb,var(--pri) 32%,transparent);background:linear-gradient(160deg,color-mix(in srgb,var(--pri) 14%,var(--s1)),var(--s1))}
 .mode:hover{transform:translateY(-3px);box-shadow:0 14px 44px #7c3aed40}.mh{display:flex;align-items:center;gap:12px}.mh>div{flex:1;min-width:0}.mh strong{display:block;font-size:1.02rem}.mh small{color:var(--mut);font-size:.8rem}
@@ -167,3 +167,13 @@ body{background:radial-gradient(900px 520px at 88% -8%,color-mix(in srgb,var(--p
 
 .btn[disabled]{opacity:.45;cursor:not-allowed;transform:none;box-shadow:none}
 @media(max-width:700px){body.chatting{--hh:48px}.chatting .app{top:0;width:100%;height:48px;margin:0;border-width:0 0 1px;border-radius:0}.dmfs .thread{width:100%}.ph{width:150px}.w{max-width:calc(100% - 38px)}.m{font-size:.92rem}}
+
+/* --- keyboard-safe mobile layout: chat is exactly the visible area (see fit() in app.js) --- */
+html,body{overscroll-behavior:none}
+body.chatting{position:fixed;left:0;right:0;top:var(--vt,0px);height:var(--vh,100dvh);overflow:hidden;display:flex;flex-direction:column}
+.chatting .app{flex:none}.chatting #chat{flex:1;min-height:0;height:auto}
+.dmfs{inset:auto;left:0;right:0;top:var(--vt,0px);height:var(--vh,100dvh)}
+.pill2{align-items:flex-end}.pill2 .ib{align-self:flex-end;margin-bottom:2px}
+.pill2 textarea{flex:1;min-width:0;height:38px;max-height:96px;padding:9px 6px;border:0;border-radius:0;background:none;outline:none;resize:none;box-shadow:none;font:inherit;font-size:1rem;line-height:20px;overflow-y:auto;color:var(--fg)}
+.composer{align-items:flex-end}.composer>.ib{margin-bottom:0}
+.chatting .actions,.dmfs .composer{padding-bottom:max(8px,env(safe-area-inset-bottom))}

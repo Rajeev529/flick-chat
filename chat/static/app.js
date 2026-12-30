@@ -185,8 +185,11 @@ function send(){const i=$("#msg"),t=i.value.trim();if(!t||!live)return;
  if(BAN.test(t))return toast("Links, social handles and platform names aren't allowed");
  seq++;const id=(me.gid||"000000").slice(0,6)+"."+seq,re=F1.rep;ws.send(JSON.stringify({t:"msg",text:t,id,n:seq,re}));
  add(t,"me",{a:me.avatar,p:selfP(),id,seq,re,who:me.name,tick:mode=="random",time:mode=="global"});F1.rep=null;drawReply(F1);
- $(".open").style.display="none";tr.push({w:"me",t,ts:Date.now()});i.value="";stopTyping()}
-$("#send").onclick=send;$("#msg").onkeydown=e=>{if(e.key=="Enter")send()};$("#msg").oninput=typingOut;   /* never return false from a key handler: it blocks typing */
+ $(".open").style.display="none";tr.push({w:"me",t,ts:Date.now()});i.value="";grow(i);stopTyping()}
+/* textarea (not <input>): Android shows its key/card/location Autofill bar above the keyboard for inputs, which left a big gap. Enter sends, Shift+Enter = new line. */
+const grow=el=>{el.style.height="auto";el.style.height=Math.min(el.scrollHeight,96)+"px"};
+const enterSends=(el,fn)=>{el.addEventListener("keydown",e=>{if(e.key=="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();fn()}});el.addEventListener("input",()=>grow(el))};
+$("#send").onclick=send;enterSends($("#msg"),send);$("#msg").oninput=typingOut;   /* never return false from a key handler: it blocks typing */
 $$(".op").forEach(b=>b.onclick=()=>{$("#msg").value=b.textContent;send()});
 $("#pic").onchange=e=>{const f=e.target.files[0];if(!f||!live)return;const im=new Image();im.onload=()=>{
  const s=Math.min(1,800/im.width),c=document.createElement("canvas");c.width=im.width*s;c.height=im.height*s;
@@ -229,7 +232,7 @@ function listen(){if(ns)return;ns=new WebSocket((location.protocol=="https:"?"ws
 /* ---------- personal chat: inbox thread in the drawer, or full screen (same design as random chat) ---------- */
 const threadHTML=()=>`<div class="thread"><div class="peer"><button class="ib flat" id="dmb" aria-label="Back">${ic("arrow-left")}</button><img id="dpav" class="av2" alt="" width="40" height="40"><div class="pinfo"><div class="pn" id="dmp"><span id="dpn"></span></div><div class="badges" id="dpb"></div></div><div class="pact"><button class="ib" id="dmfull" aria-label="Full screen" title="Full screen">${ic("expand")}</button></div></div>
  <div class="logwrap"><div id="dml" class="log"></div><button class="jump" id="dmj" hidden></button></div><div id="dmt" class="typing" hidden></div><div id="dmr" class="replybar" hidden></div>
- <div class="composer"><div class="pill2"><input id="dmi" maxlength="500" placeholder="Message" autocomplete="off"></div><button class="ib blue" id="dms" aria-label="Send">${ic("send")}</button></div></div>`;
+ <div class="composer"><div class="pill2"><textarea id="dmi" rows="1" maxlength="500" placeholder="Message" aria-label="Message" name="chat-message" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true" enterkeyhint="send" data-lpignore="true" data-form-type="other"></textarea></div><button class="ib blue" id="dms" aria-label="Send">${ic("send")}</button></div></div>`;
 let dmLoad=()=>{};
 function closeFull(){const h=$("#dmfs");h.classList.remove("on");h.innerHTML="";FD=null;dmOpen="";dmWith="";clearInterval(dmT)}
 function openThread(u,full){clearInterval(dmT);dmWith=u;dmOpen=u;const host=full?$("#dmfs"):$("#panel");
@@ -247,8 +250,8 @@ function openThread(u,full){clearInterval(dmT);dmWith=u;dmOpen=u;const host=full
    const rx={};Object.entries(m.rx||{}).forEach(([w,k])=>rx[w==acct.name?"me":w]=k);F.msgs[m.id].rx=rx;renderRx(F,m.id)});
   const fresh=r.m.filter(m=>!m.mine).length;if(!was&&fresh>count&&count){F.log.scrollTop=top;F.unseen=fresh-count;showJump(F)}else if(was)toBottom(F);else F.log.scrollTop=top;count=fresh;recount()});
  dmLoad=load;load();dmT=setInterval(load,15000);
- const sendDm=()=>{const i=$("#dmi"),t=i.value.trim();if(!t)return;const rep=FD.rep;api("/api/dm/",{username:u,text:t,reply:rep&&rep.id}).then(r=>{if(r.error)return toast(r.error);i.value="";FD.rep=null;drawReply(FD);dmStopTyping();load().then(()=>{if(FD)toBottom(FD)})})};
- $("#dms").onclick=sendDm;$("#dmi").onkeydown=e=>{if(e.key=="Enter")sendDm()};
+ const sendDm=()=>{const i=$("#dmi"),t=i.value.trim();if(!t)return;const rep=FD.rep;api("/api/dm/",{username:u,text:t,reply:rep&&rep.id}).then(r=>{if(r.error)return toast(r.error);i.value="";grow(i);FD.rep=null;drawReply(FD);dmStopTyping();load().then(()=>{if(FD)toBottom(FD)})})};
+ $("#dms").onclick=sendDm;enterSends($("#dmi"),sendDm);
  $("#dmi").oninput=()=>{if(!ns||ns.readyState!=1)return;const n=Date.now();if(n-dmSent>2500){ns.send(JSON.stringify({t:"dmtyping",to:u,on:true}));dmSent=n}clearTimeout(dmStop);dmStop=setTimeout(dmStopTyping,3000)};
  const dmStopTyping=()=>{clearTimeout(dmStop);if(dmSent&&ns&&ns.readyState==1)ns.send(JSON.stringify({t:"dmtyping",to:u,on:false}));dmSent=0}}
 
@@ -303,3 +306,8 @@ function buy(d){api("/api/pay/order/",{days:d}).then(o=>{if(o.error)return toast
  if(window.Razorpay)go();else{const s=document.createElement("script");s.src="https://checkout.razorpay.com/v1/checkout.js";s.onload=go;document.head.append(s)}})}
 /* if the stylesheet is missing/stale the sticky header rule is absent: tell the user how to fix it */
 if(getComputedStyle($(".app")).position!=="sticky")$("#stale").style.display="block";
+
+/* Keep the chat exactly the size of the VISIBLE area. When the phone keyboard opens the composer stays glued to it, the header stays on top and the messages stay in between. */
+function fit(){const v=window.visualViewport,r=document.documentElement.style;r.setProperty("--vh",(v?v.height:innerHeight)+"px");r.setProperty("--vt",((v&&v.offsetTop)||0)+"px")}
+function refit(){const keep=[F1,FD].map(F=>F&&atBottom(F));fit();requestAnimationFrame(()=>[F1,FD].forEach((F,i)=>{if(F&&keep[i])F.log.scrollTop=F.log.scrollHeight}))}
+fit();if(window.visualViewport){visualViewport.addEventListener("resize",refit);visualViewport.addEventListener("scroll",fit)}addEventListener("resize",refit);

@@ -14,6 +14,7 @@ urlpatterns = [
     path("api/friends/seen/", views.api_friends_seen), path("api/profile/", views.api_profile), path("api/block/", views.api_block),
     path("api/unblock/", views.api_unblock), path("api/blocks/", views.api_blocks),
     path("api/guest/", views.api_guest), path("api/dm/react/", views.api_dm_react),
+    path("healthz", views.healthz),
     path("api/online/", views.online),
     path("robots.txt", views.robots),
     path("sitemap.xml", sitemap, {"sitemaps": {"s": views.Pages}}),
